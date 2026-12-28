@@ -20,19 +20,24 @@ def block(i):
         valid.append(n >= 28)
     a = np.float32(means)
     green = (a[1]+a[2])/2
-    # Use well-illuminated low-gradient patches to minimise interpolation,
-    # motion blur and parallax at the edges of objects on the wall.
+    # Retain the old selection solely to reproduce the original test footprint.
     smooth = cv.GaussianBlur(green,(5,5),.85)
     kernel = np.ones((5,5),np.uint8)
     span = cv.dilate(smooth,kernel)-cv.erode(smooth,kernel)
     good = np.all(valid,axis=0) & (span < .12*smooth) & (green > 160)
     good &= (a[0]>100) & (a[3]>45)
-    return a,good
+    usable = np.all(valid,axis=0) & np.all(a>0,axis=0)
+    # Estimate reliability from the neighbourhood, avoiding a direct weight
+    # on the measured per-plane fluctuation. Retain finite weight at edges.
+    kernel = np.ones((3,3),np.uint8)
+    contrast = (cv.dilate(smooth,kernel)-cv.erode(smooth,kernel))/np.maximum(smooth,20)
+    weight = np.clip(smooth/240,.1,1)**1.5 / (1+(contrast/.15)**2)
+    return a,usable,weight,good
 
 
 if __name__ == '__main__':
     with ThreadPoolExecutor(4) as pool:
-        a, good = map(np.array,zip(*pool.map(block, IDS)))
-    np.savez(CACHE/'cells.npz', signal=a, valid=good)
+        a, good, weight, wall = map(np.array,zip(*pool.map(block, IDS)))
+    np.savez(CACHE/'cells.npz', signal=a, valid=good, weight=weight, wall=wall)
     print("Accepted fraction by frame:",np.round(good.mean((1,2)),3))
     print("Detector support (frames)",np.percentile(good.sum(0),[0,5,10,25,50,90,100]))

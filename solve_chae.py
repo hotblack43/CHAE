@@ -7,14 +7,13 @@ detector and scalar updates use the same residual as gaincalib.pro.
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import argparse
-import csv
+import cv2 as cv
 
 import numpy as np
 from scipy.sparse import csr_matrix
-from astropy.io import fits
 
 from prepare_chae import IDS, CACHE, OUT, planes
-from register_chae import HELD, REF
+from register_chae import HELD
 from bin_chae import H, W, B
 
 
@@ -37,40 +36,57 @@ class Fit:
     gain: np.ndarray
     level: np.ndarray
     changes: list
+    information: np.ndarray
 
 
-def solve(y, p, k, A, ndet, nframes, niter, free=True, unity=False):
-    """Input is log signal. p indexes the detector, k the frame, A the scene."""
-    den_p = np.bincount(p,minlength=ndet).clip(1)
-    den_k = np.bincount(k,minlength=nframes)
-    if np.min(den_k) == 0:
-        raise ValueError('Frame without valid observations')
-    def avg_k(v):
-        return (np.bincount(k,v,minlength=nframes)/den_k).astype('f')
+def solve(y, p, k, A, ndet, nframes, niter, free=True, unity=False,
+          reliability=None, penalty=0.):
+    """Weighted Chae updates. p indexes the detector, k the frame, A the scene."""
     gain = np.zeros(ndet,'f')
     level = np.zeros(nframes,'f')
-    # Start at equal light levels to avoid bias from varying fields of view.
     changes = []
     AT = A.T
-    den_s = (AT @ np.ones(len(y),'f')).clip(1.e-6)
     valid = np.bincount(p,minlength=ndet)>0
+    if penalty and not unity:
+        # Only measured neighbours contribute to the smoothness penalty.
+        def blur(v):
+            return cv.GaussianBlur(v.reshape(H,W),(7,7),1.25,
+                                   borderType=cv.BORDER_CONSTANT).ravel()
+        neighbours = blur(valid.astype('f'))
     for step in range(niter):
-        scene = (AT @ (y - gain[p] - level[k])) / den_s
+        if step == 0 or (reliability is not None and step in (20,60)):
+            if step == 0:
+                w = np.ones(len(y),'f') if reliability is None else reliability
+            else:
+                # Downweight misregistered structure after the broad gain emerges.
+                w = reliability / (1 + (residual/.10)**2)
+            den_s = (AT @ w).clip(1.e-10)
+            den_p = np.bincount(p,w,minlength=ndet).astype('f')
+            den_k = np.bincount(k,w,minlength=nframes)
+            if np.min(den_k) <= 0:
+                raise ValueError('Frame without valid observations')
+        scene = (AT @ (w * (y - gain[p] - level[k]))) / den_s
         residual = y - (A @ scene) - level[k] - gain[p]
+        weighted = w * residual
         if free:
-            level += avg_k(residual)
+            level += np.bincount(k,weighted,minlength=nframes)/den_k
             level -= level.mean()
         if not unity:
-            delta = (np.bincount(p,residual,minlength=ndet)/den_p).astype('f')
-            gain += delta
-            gain -= gain[valid].mean()
-        if step in (0,4,9,19,39,59,niter-1):
+            num = np.bincount(p,weighted,minlength=ndet).astype('f')
+            den = den_p
+            if penalty:
+                num += penalty * (blur(gain) - neighbours*gain)
+                den = den_p + penalty*neighbours
+            delta = num / np.maximum(den,1.e-10)
+            gain[valid] += delta[valid]
+            gain[valid] -= gain[valid].mean()
+        if step in (0,4,9,19,39,59,99,159,niter-1):
             changes.append((step+1,float(np.sqrt(np.mean(residual**2))),
                             0. if unity else float(np.sqrt(np.mean(delta[valid]**2)))))
         if unity and not free:
             break
-    scene = (AT @ (y - gain[p] - level[k])) / den_s
-    return Fit(scene,gain,level,changes)
+    scene = (AT @ (w * (y - gain[p] - level[k]))) / den_s
+    return Fit(scene,gain,level,changes,den_p)
 
 
 def geometry(transforms, shape, sl):
@@ -87,7 +103,7 @@ def geometry(transforms, shape, sl):
     return k, r*W+c, x, y
 
 
-def injection(p, k, A, nframes, niter, support):
+def injection(p, k, A, nframes, niter, support, reliability):
     # Independent truth in detector coordinates. Generate a smooth scene on
     # the reference grid and use exactly the measured sampling and masks.
     r,c = np.indices((H,W),dtype='f')
@@ -96,15 +112,33 @@ def injection(p, k, A, nframes, niter, support):
     true_level = np.float32(.02*np.cos(np.arange(nframes)*.6))
     scene = np.float32(.1*np.cos(np.arange(A.shape[1])*.001))
     y = A @ scene + truth[p] + true_level[k]
-    fit = solve(y,p,k,A,H*W,nframes,niter)
+    fit = solve(y,p,k,A,H*W,nframes,niter,reliability=reliability,penalty=2.)
     error = (fit.gain-truth)[support]
     print('Synthetic recovery, log RMS percent',100*error.std(),flush=True)
     return 100*float(error.std())
 
 
-def one_plane(index, name, sl, transforms, cells, valid, include, label, niter, modes):
+def supported(a, det):
+    occupancy = a.T @ np.ones(a.shape[0],'f')
+    return np.bincount(det,minlength=H*W)>=4, occupancy
+
+
+def original_test(x,y,p,train,wall,width,size,At):
+    """Reconstruct the original experiment's support using training data alone."""
+    sel = np.flatnonzero(train & wall)
+    a = projector(x[sel],y[sel],width,size)
+    sel = sel[(a @ (a.T @ np.ones(len(sel),'f'))) >= 2.5]
+    a = projector(x[sel],y[sel],width,size)
+    support, occupancy = supported(a,p[sel])
+    return wall[~train] & support[p[~train]] & ((At @ (occupancy>=2).astype('f'))>.99)
+
+
+def one_plane(index, name, sl, transforms, cells, valid, include, label, niter, modes,
+              reliability, wall):
     k,p,x,y = geometry(transforms,valid,sl)
     raw = np.log(cells[k,index,p//W,p%W])
+    rel = reliability[k,p//W,p%W]
+    old = wall[k,p//W,p%W]
     del cells
     train = include[k]
     x -= np.floor(x.min())-1
@@ -123,26 +157,37 @@ def one_plane(index, name, sl, transforms, cells, valid, include, label, niter, 
     frame = np.searchsorted(np.flatnonzero(include),k[use])
     counts = np.bincount(det,minlength=H*W)
     support = counts >= 4
+    if label=='all':
+        # Exact G1 footprint including the old scene-overlap criterion.
+        sel = np.flatnonzero(old)
+        orig = projector(x[sel],y[sel],width,size)
+        original_counts = np.bincount(p[sel[(orig @ (orig.T @ np.ones(len(sel),'f'))) >= 2.5]],minlength=H*W)
+        del orig
     test = ~train
     out = {'coverage':counts.reshape(H,W).astype('u1')}
-    if label=='all' and name=='G1':
-        out['injection_pct'] = injection(det, frame, a, int(include.sum()), niter, support)
+    if label=='all':
+        out['previous'] = original_counts.reshape(H,W).astype('u1')
     if test.any():
         At = projector(x[test],y[test],width,size)
         pt,kt = p[test],k[test]
-        good = support[pt] & ((At @ (weights>=2).astype('f'))>.99)
+        broad = support[pt] & ((At @ (weights>=2).astype('f'))>.99)
+        good = original_test(x,y,p,train,old,width,size,At)
+        assert np.all(~good | broad)
         # Disjoint 8-cell square control patches for an optional scalar offset.
         control = ((pt//W//8+2*(pt%W//8))%5)==0
     for mode in modes:
         free = mode!='fixed'
         fit = solve(raw[use],det,frame,a,H*W,int(include.sum()),niter,
-                    free=free,unity=mode=='unity')
+                    free=free,unity=mode=='unity',reliability=rel[use],penalty=2.)
+        if mode=='chae':
+            out['information'] = fit.information.reshape(H,W)
         out[mode] = np.where(support,np.exp(fit.gain),np.nan).reshape(H,W)
         out[mode+'_level'] = np.exp(fit.level)
         out[mode+'_history'] = np.array(fit.changes)
         if test.any():
             resid = raw[test]-fit.gain[pt]-(At @ fit.scene)
             scores = []
+            expanded = []
             for j in np.flatnonzero(~include):
                 valid_test = good & (kt==j)
                 offset = float(np.mean(resid[valid_test & control]))
@@ -153,9 +198,18 @@ def one_plane(index, name, sl, transforms, cells, valid, include, label, niter, 
                                   (pt[score]//W-(H-1)/2)/W)
                 scores.append([IDS[j],len(err),np.exp(offset),rms(err),rms(err-offset),
                                rms(err[radius<.25]-offset),rms(err[radius>=.4]-offset)])
+                # Use the same control factor for the broader test.
+                for region in (broad, broad & ~good, broad & (np.hypot(
+                        pt%W-(W-1)/2,pt//W-(H-1)/2)<18)):
+                    pick = region & (kt==j) & ~control
+                    e = resid[pick]-offset
+                    expanded.append([IDS[j],len(e),rms(e),100*np.median(np.abs(np.expm1(e)))])
             out[mode+'_scores'] = np.array(scores)
+            out[mode+'_expanded'] = np.array(expanded)
         print(label,name,mode,'RMS log, last change',fit.changes[-1],
               'gain p5/50/95',np.nanpercentile(out[mode],[5,50,95]).round(4),flush=True)
+    if label=='all' and name=='G1':
+        out['injection_pct'] = injection(det,frame,a,int(include.sum()),niter,support,rel[use])
     np.savez(CACHE/f'{label}_{name}.npz',**out)
 
 
@@ -169,6 +223,7 @@ def main():
     transforms = np.load(OUT/'transforms.npy')
     cells = np.load(CACHE/'cells.npz')
     data, valid = cells['signal'],cells['valid']
+    reliability, wall = cells['weight'],cells['wall']
     for label in args.sets:
         include = np.array([i not in HELD if label=='train' else
                             i%2==1 if label=='odd' else i%2==0 if label=='even'
@@ -176,7 +231,7 @@ def main():
         modes = ['unity','fixed','chae'] if label=='train' else ['chae']
         with ThreadPoolExecutor(args.jobs) as pool:
             jobs=[pool.submit(one_plane,index,name,sl,transforms,data,valid,
-                              include,label,args.iterations,modes)
+                              include,label,args.iterations,modes,reliability,wall)
                   for index,(name,sl) in enumerate(planes())]
             for job in jobs:
                 job.result()

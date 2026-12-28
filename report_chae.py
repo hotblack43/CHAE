@@ -1,5 +1,6 @@
 """Publish Chae gains and identical-support validation against a unity flat."""
 import csv
+import cv2 as cv
 import numpy as np
 from astropy.io import fits
 import matplotlib
@@ -69,6 +70,21 @@ def products():
                     for frame,n,scale,raw,scaled,centre,edge in d[mode+'_scores']:
                         scores.append([int(frame),name,mode,int(n),scale,raw,scaled,centre,edge])
     assert len(steps)==1
+    # The control and scoring regions must match the original six-frame test.
+    with (OUT/'original_validation.csv').open() as f:
+        baseline = {(int(row['frame']),row['plane'],row['model']):row
+                    for row in csv.DictReader(f)}
+    assert len(scores) == len(baseline) == 72
+    for frame,plane,model,count,*_ in scores:
+        assert count == int(baseline[frame,plane,model]['test_cells'])
+    expanded = []
+    for name,d in zip(LABELS,runs['train']):
+        for model in ('unity','fixed','chae'):
+            for j,(frame,count,rms,median) in enumerate(d[model+'_expanded']):
+                region = ('all','added','centre18')[j%3]
+                expanded.append([int(frame),name,model,region,int(count),rms,median])
+    write_csv('extended_validation.csv',['frame','plane','model','region','test_cells',
+              'rms_pct','median_absolute_error_pct'],expanded)
     write_csv('validation.csv', ['frame','plane','model','test_cells','control_factor',
               'rms_before_scale_pct','rms_pct','central_rms_pct','outer_rms_pct'], scores)
     write_csv('convergence.csv',['set','plane','model','iteration','log_residual_rms',
@@ -81,18 +97,38 @@ def products():
     fixed=geomean_norm(cube('train','fixed'))
     diff=100*np.log(cube('odd','chae')/cube('even','chae'))
     diff-=np.nanmean(diff,axis=(-2,-1),keepdims=True)
+    information = cube('all','information')
+    previous = cube('all','previous')
+    _,labels = cv.connectedComponents(np.uint8(previous[1]<4))
+    centre = labels[119,178]
+    assert centre != 0
+    hole = labels==centre
+    central = []
+    for i,name in enumerate(LABELS):
+        mask = full[i][hole]
+        central.append([name,hole.sum(),np.isfinite(mask).sum(),counts[i][hole].min(),
+                        np.median(information[i][hole]),np.nanmedian(mask),
+                        np.isfinite(diff[i][hole]).sum(),np.sqrt(np.nanmean(diff[i][hole]**2))])
+    write_csv('centre.csv',['plane','original_gap_cells','recovered','min_frames',
+              'median_sum_weight','median_gain','split_cells','split_log_rms_pct'],central)
     h=header()
     h['BUNIT']='relative'
     h['NCOMBINE']=len(IDS)
     h['NITER']=int(steps.pop())
     h['METHOD']='Chae 2004a with similarity transforms'
     h['MINOBS']=4
+    h['REGPEN']=2.
+    h['REGSIG']=1.25
+    h['HISTORY']='Soft contrast and signal weights. Cauchy residual reweighting.'
+    h['HISTORY']='Local Gaussian regularisation on log gain. SUMW excludes prior.'
+    h['HISTORY']='OLDCOUNT gives original accepted counts before revised reduction.'
     h['HISTORY']='Geometric mean one on supported cells separately for each plane.'
     h['HISTORY']='Divide dark-subtracted block means by the gain.'
     h['HISTORY']='Primary uses all frames. TRAIN24 excludes six validation frames.'
     hdus=[fits.PrimaryHDU(full,h)]
     for key,arr,unit in [('NFRAMES',counts,'count'),('TRAIN24',training,'relative'),
-                         ('FIXED24',fixed,'relative'),('SPLITLOG',diff,'percent')]:
+                         ('FIXED24',fixed,'relative'),('SPLITLOG',diff,'percent'),
+                         ('SUMW',information,'weight'),('OLDCOUNT',previous,'count')]:
         hdus.append(fits.ImageHDU(arr,header(),name=key))
         hdus[-1].header['BUNIT']=unit
     fits.HDUList(hdus).writeto(OUT/'chae_flat.fits',checksum=True,overwrite=True)
@@ -105,7 +141,7 @@ def products():
     header2['DARKSUB']=True
     header2['FLATCOR']=True
     header2['HISTORY']='Signal / Chae gain. Fitted illumination scales not removed.'
-    header2['HISTORY']='NaN outside valid wall cells or where gain unavailable.'
+    header2['HISTORY']='NaN if too few samples, nonpositive signal or missing gain.'
     header2['HISTORY']='FITS axes: block x, block y, CFA plane, exposure sequence.'
     for j,i in enumerate(IDS):
         header2[f'FRAME{j+1:02d}']=f'IMG_{i}.CR2'
@@ -133,7 +169,7 @@ def diagnostics(gains,runs,counts):
                          'xtick.color':ink,'ytick.color':ink,'axes.titleweight':'bold',
                          'axes.titlelocation':'left','font.size':10})
     fig=plt.figure(figsize=(14,9.5),facecolor='white')
-    fig.text(.055,.949,'Canon EOS 450D   /   Chae flat-field estimate',fontsize=20,weight='bold')
+    fig.text(.055,.949,'Canon EOS 450D   /   Weighted Chae flat-field estimate',fontsize=20,weight='bold')
     fig.text(.055,.913,'28 December 2026     •     55 mm     •     f/5.6     •     ISO 1600     •     1/125 s     •     30 dark-subtracted RAW frames',fontsize=11)
     grid=fig.add_gridspec(2,3,left=.055,right=.968,top=.846,bottom=.194,hspace=.34,wspace=.19)
     for i,channel in enumerate(('Red','Green 1','Green 2','Blue')):
@@ -146,7 +182,7 @@ def diagnostics(gains,runs,counts):
     cax=fig.add_axes([.055,.128,.588,.019])
     cb=fig.colorbar(im,cax=cax,orientation='horizontal',extend='both',
                     ticks=[.8,.9,1,1.1,1.2])
-    cb.set_label('Relative response, geometric mean = 1   •   grey cells lack support')
+    cb.set_label('Relative response, geometric mean = 1   •   12 × 12 sensor positions per cell')
     ax=fig.add_subplot(grid[0,2])
     ys,xs=np.indices(gains.shape[1:])
     rad=np.hypot((ys-118.5)/357,(xs-178)/357)
@@ -175,10 +211,34 @@ def diagnostics(gains,runs,counts):
     ax.set_title('Green 1   /   six withheld frames',fontsize=12)
     ax.grid(axis='x',alpha=.25)
     ax.legend(ncol=2,frameon=False,loc='upper center',bbox_to_anchor=(.5,-.21))
-    fig.text(.055,.035,'Each map cell covers 12 × 12 sensor positions. The six-frame test uses a separate 24-frame fit and one brightness factor per test frame.',fontsize=10)
+    fig.text(.055,.035,'The maps use all 30 frames. The six-frame comparison uses the original wall regions and an independent 24-frame fit.',fontsize=10)
     fig.savefig(OUT/'chae_diagnostics.png',dpi=150)
+    plt.close(fig)
+
+
+def centre_diagnostics():
+    with fits.open(OUT/'chae_flat.fits') as f:
+        gain, weights, split, previous = [f[i].data[1,89:149,148:208]
+                                          for i in (0,'SUMW','SPLITLOG','OLDCOUNT')]
+    fig,axes = plt.subplots(1,3,figsize=(12,5.1))
+    fig.subplots_adjust(left=.04,right=.96,bottom=.18,top=.81,wspace=.16)
+    fig.text(.04,.91,'Green 1   /   Central 60 × 60 cells',fontsize=18,weight='bold')
+    panels = [(gain,'Relative gain','viridis',1.14,1.22),
+              (weights,'Sum of data weights','cividis',0,30),
+              (split,'Odd/even log difference (%)','RdBu_r',-6,6)]
+    for ax,(data,title,cmap,lo,hi) in zip(axes,panels):
+        im = ax.imshow(data,cmap=cmap,vmin=lo,vmax=hi,interpolation='nearest')
+        ax.contour(previous<4,levels=[.5],colors='black',linewidths=1.6)
+        ax.contour(previous<4,levels=[.5],colors='white',linewidths=.8)
+        ax.set_title(title,fontsize=11)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        fig.colorbar(im,ax=ax,orientation='horizontal',pad=.045,aspect=28,extend='both')
+    fig.text(.04,.062,'The outline marks the original 752-cell gap. All 30 frames contribute inside it. Lower weights give neighbouring gains more influence.',fontsize=10)
+    fig.savefig(OUT/'centre_diagnostics.png',dpi=150)
     plt.close(fig)
 
 
 if __name__ == '__main__':
     diagnostics(*products())
+    centre_diagnostics()

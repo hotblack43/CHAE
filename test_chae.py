@@ -24,6 +24,21 @@ class ChaeTests(unittest.TestCase):
         for actual, expected in [(fit.gain,gain),(fit.level,level),(fit.scene,scene)]:
             np.testing.assert_allclose(actual,expected,rtol=0,atol=2.e-6)
 
+    def test_misaligned_sample(self):
+        n = 21
+        p = np.tile(np.arange(n),n)
+        k = np.repeat(np.arange(n),n)
+        idx = (p+k)%n
+        a = csr_matrix((np.ones(n*n,'f'), (np.arange(n*n), idx)), shape=(n*n,n))
+        truth = np.linspace(-.15,.15,n)
+        y = (truth[p] + np.cos(idx) + .015*np.sin(k)).astype('f')
+        y[0] += 1.
+        plain = solve(y,p,k,a,n,n,90)
+        robust = solve(y,p,k,a,n,n,90,reliability=np.ones_like(y))
+        self.assertLess(np.std(robust.gain-truth), .1*np.std(plain.gain-truth))
+        self.assertGreater(robust.information[0], n-2)
+        self.assertLess(robust.information[0], n-.5)
+
     def test_bilinear_linear_scene(self):
         x = np.array([0., .25, 2.8])
         y = np.array([1.5, 0., 1.7])
