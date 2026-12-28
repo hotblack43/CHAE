@@ -1,0 +1,14 @@
+/build/
+/papers/
+/calibration/**/*.fits
+/results/**/wall_corrected.fits
+*.CR2
+*.cr2
+__pycache__/
+*.pyc
+*.aux
+*.out
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz

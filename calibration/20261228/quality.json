@@ -1,0 +1,56 @@
+{
+  "frames": 16,
+  "first": "IMG_8127.CR2",
+  "last": "IMG_8142.CR2",
+  "lights_temperature_C": [
+    29,
+    30
+  ],
+  "darks_temperature_C": [
+    29,
+    31
+  ],
+  "min_tile_median_ADU": 1024.0,
+  "max_tile_median_ADU": 1028.0,
+  "clipped_samples": 477395,
+  "flagged_pixels": 208136,
+  "total_pixels": 12252240,
+  "planes": {
+    "R": {
+      "median_master_ADU": 1025.875,
+      "median_temporal_sd_ADU": 16.616758346557617,
+      "typical_standard_error_ADU": 4.154189586639404,
+      "median_late_minus_early_ADU": -0.25,
+      "split_rms_ADU": 9.308515842585988,
+      "split_expected_rms_ADU": 8.982448508186778,
+      "pixels_flagged": 56667
+    },
+    "G1": {
+      "median_master_ADU": 1025.875,
+      "median_temporal_sd_ADU": 16.7847900390625,
+      "typical_standard_error_ADU": 4.196197509765625,
+      "median_late_minus_early_ADU": -0.125,
+      "split_rms_ADU": 9.420936642284254,
+      "split_expected_rms_ADU": 9.08596390153705,
+      "pixels_flagged": 57021
+    },
+    "G2": {
+      "median_master_ADU": 1026.25,
+      "median_temporal_sd_ADU": 16.44169044494629,
+      "typical_standard_error_ADU": 4.110422611236572,
+      "median_late_minus_early_ADU": 0.0,
+      "split_rms_ADU": 9.039205846543657,
+      "split_expected_rms_ADU": 8.851744794873806,
+      "pixels_flagged": 47059
+    },
+    "B": {
+      "median_master_ADU": 1026.375,
+      "median_temporal_sd_ADU": 16.609107971191406,
+      "typical_standard_error_ADU": 4.152276992797852,
+      "median_late_minus_early_ADU": 0.0,
+      "split_rms_ADU": 9.150671151752128,
+      "split_expected_rms_ADU": 8.951465461404757,
+      "pixels_flagged": 47389
+    }
+  }
+}

@@ -1,0 +1,172 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[margin=22mm,top=23mm,bottom=23mm,headheight=16pt,headsep=6mm,footskip=11mm]{geometry}
+\usepackage{mathpazo}
+\usepackage[scaled=.92]{helvet}
+\usepackage{amsmath,booktabs,tabularx,array,xcolor,fancyhdr,microtype}
+\usepackage[round,authoryear]{natbib}
+\usepackage[colorlinks=true,allcolors=blue,pdftitle={Flat fields from shifted images},pdfsubject={Comparative review and a test for Canon EOS 450D data}]{hyperref}
+\definecolor{ink}{HTML}{143449}
+\definecolor{teal}{HTML}{006862}
+\definecolor{pale}{HTML}{EDF5F4}
+\newcommand{\tagline}[1]{{\sffamily\bfseries\footnotesize\color{teal}#1}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\tagline{IMAGING PHOTOMETRY  /  FLAT FIELDS}}
+\fancyhead[R]{\sffamily\small\color{ink}Comparative review\quad 28 December 2026}
+\fancyfoot[L]{\sffamily\footnotesize\color{ink}Canon EOS 450D\quad / \quad Detector calibration}
+\fancyfoot[R]{\sffamily\bfseries\color{teal}\thepage}
+\renewcommand{\headrulewidth}{.35pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5.2pt}
+\setlength{\emergencystretch}{1.2em}
+\newcommand{\topic}[1]{\par{\color{ink}\sffamily\bfseries\fontsize{21}{24}\selectfont #1\par}\vspace{2pt}}
+\newcommand{\subt}[1]{\par\addvspace{7pt}{\sffamily\bfseries\large\color{teal}#1\par}\nobreak\vspace{-2pt}}
+\newcommand{\boxnote}[1]{\par\begingroup\setlength{\fboxsep}{9pt}\noindent\colorbox{pale}{\parbox{\dimexpr\linewidth-2\fboxsep\relax}{\color{ink}#1}}\par\endgroup}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\hdr}[1]{\textsf{\textbf{\color{teal}#1}}}
+\newcommand{\ha}{H$\alpha$}
+\raggedbottom
+\begin{document}
+\topic{Flat fields from shifted images}
+{\large\itshape Which methods can separate a camera's response from the scene and from changes in illumination?}\par
+\boxnote{\textbf{Test the illumination assumption first.} Fit the same exposures with fixed and fitted light levels. Compare those solutions against a pairwise estimate and a version that downweights outliers. With translations alone, a fitted light level in every frame can hide a genuine sensitivity gradient even when the residuals vanish.}
+
+The Canon experiment has two distinct targets. Pixel-scale gain variations affect local precision. Broad optical fall-off affects ratios between distant patches. A method can recover the first and miss the second. Table~\ref{tab:choices} separates the comparisons that bear on these targets.
+
+\begin{table}[h!]
+\small\raggedright
+\refstepcounter{table}\label{tab:choices}
+\hdr{Table \thetable.\quad What changes in each comparison?}\par\smallskip
+\renewcommand{\arraystretch}{1.19}\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{@{}P{.235\linewidth}Y Y@{}}
+\toprule
+\hdr{Method} & \hdr{Information used} & \hdr{Decisive test}\\
+\midrule
+\citet{kll} (KLL) & Differences between views of the same scene element isolate relative gain. & Do well-separated detector regions share enough scene samples?\\
+\citet{fix} and \citet{dither} & A joint fit estimates sky, gain and offset. The dither design sets their covariance. & Is the field sampled across both axes and a range of separations?\\
+\citet{tous} & Faster iteration and fractional shifts in the KLL equations. & Compare time to equal error and the effect of interpolation separately.\\
+\citet{chae} & Explicit scene and gain, with optional frame brightness and position adjustments. & Does fitting the brightness reduce errors while changing the recovered slope?\\
+\citet{xu} & A Gaussian kernel reduces the weight of large pairwise residuals. & Does rejection reduce bias on independent frames without losing edge coverage?\\
+\citet{jin} & Small shifts update an existing average flat. & Does a repeatable fine-scale correction remain after a separate flat?\\
+\bottomrule
+\end{tabularx}
+\end{table}
+\textbf{Scope.} This focused review covers displaced-image calibration from 1991 to 2025, including the Danish Meteorological Institute (DMI) lunar tests. It distinguishes simulated gain recovery, repeatability and predictive error. The Canon comparison on page~\pageref{test} is a proposed experiment.\par\subt{Priority for the first test}Start with known displacements and fixed light. Pairwise and joint fits then have a checkable mathematical relationship. Introduce light variations next, and only then allow the algorithms to estimate shifts. This order separates changes in gain recovery from changes in registration accuracy.
+
+\newpage
+\topic{What the images determine}
+For one colour plane, write the linear detector signal at position $p$ in frame $k$ as
+\[
+ D_{kp}=B_{kp}+G_p\,L_k\,S(T_kp)+\epsilon_{kp}.
+\]
+Here $B$ is the additive contribution, $G$ the relative response of detector and optics, $L$ a scalar illumination factor, $S$ the scene and $T_k$ the detector-to-scene mapping. The model assumes a stable scene and matched image sharpness. After subtracting $B$, positive, unsaturated samples give the approximate log model
+\[
+ y_{kp}=\log(D_{kp}-B_{kp})=f_p+c_k+s(T_kp)+e_{kp}.
+\]
+Here $f=\log G$, $c=\log L$ and $s=\log S$. At low signal the log transform biases noisy data. An offset error $\delta B$ changes $y$ by approximately $-\delta B/(D-B)$.
+
+\subt{Pairwise and joint estimates}
+For two samples of the same scene element, subtraction cancels $s$. Kuhn, Lin and Loranz (KLL) estimate differences in $f$ from such pairs \citep{kll}. Chae estimates $s$ explicitly alongside $f$ and $c$, with optional subpixel shift refinement \citep[eqs.~7--11]{chae}. The relationship is especially clear for exact correspondences. For $n$ samples of one scene element put $z_i=y_i-f_{p_i}-c_i$. Then
+\[
+ \min_s\sum_i(z_i-s)^2 = \sum_i(z_i-\bar z)^2
+ =\frac{1}{n}\sum_{i<j}(z_i-z_j)^2 .
+\]
+Thus equal-weight joint least squares gives a particular pairwise weighting. Counting all pairs equally gives more influence to highly sampled regions when $n$ varies. Interpolation, masks and unknown shifts can widen the difference.
+
+\subt{Why a gradient can escape detection}
+For a translation $T_kp=p-d_k$, choose any two-component vector $b$. The model predictions are invariant under the transformation
+\[
+ f'_p=f_p+b^\mathsf{T}p,\quad
+ s'(q)=s(q)-b^\mathsf{T}q,\quad
+ c'_k=c_k-b^\mathsf{T}d_k .
+\]
+The three added terms cancel. Recentring the means of $f$ and $c$ merely shifts constants into $s$. This is the ambiguity seen by \citet[sect.~4.1]{dmi}. Fixing $c_k$ from independent measurements and using shifts spanning two dimensions constrains both slopes. Repeated pointings measure drift at those times. They cannot by themselves fix the light level of every other exposure.\par\textbf{Scale of the ambiguity.} A gain ratio of 1.01 across the field can exchange places with a brightness factor of $1.01^{0.2}=1.00199$ for a shift of one fifth of the field along the slope. A two-part-per-thousand difference in inferred illumination can therefore matter for a one per cent gradient.
+
+\boxnote{\textbf{Experimental implication.} A withheld translation with its own fitted brightness shares the same ambiguity. Test broad gradients against an independent flat, monitored brightness or additional geometry that breaks the symmetry.}
+
+\newpage
+\topic{How the methods compare}
+\subt{Before Chae}
+\citet{kll} used displaced images of extended sources even where median combination retained scene structure. The pairwise equations propagate gain information along paths of shared observations. Regular steps with common divisors can leave separate pixel classes. \citet{dither} quantified this dependence on the offset pattern through calibration covariance. Their Reuleaux triangle and random designs sampled a wide range of separations.
+
+\citet{fix} allowed a detector offset as well as a gain. The sky zero point and overall gain scale then require constraints, and separating offset from gain needs a useful range of scene brightness. \citet{tous} accelerated KLL using simultaneous overrelaxation and treated fractional displacements. Their speed gain depends on the pattern. \citet{scan} instead acquired two orthogonal constant-speed scans so that each measured the other's cross-scan response. This needs controlled motion during exposure.
+
+\subt{Chae's two 2004 papers}
+The \ha{} paper contains the general solver. Its explicit scene reduces per-iteration work from all frame pairs to a sum over frames. In a $512\times512$ simulation with ten known integer shifts, constant light and fractional noise 0.001, KLL and Chae reached root-mean-square (RMS) flat errors of 0.035\% and 0.045\% respectively after 64 iterations \citep[fig.~5]{chae}. With 1\% frame-to-frame light scatter the fixed-light KLL comparison deteriorated. Chae's fitted levels limited the error to about 0.25\% after 20 iterations \citep[fig.~6]{chae}.
+
+The second paper treats a response that changes with polarisation in magnetograms \citep{mag}. The reported photon-noise limit concerns that observing mode. The general-purpose Canon starting point is the \ha{} paper. In particular, its 10--25\% dither scale came from a specific simulation with a trade-off between displacement and overlap. Arendt et al.'s wider offsets targeted large-scale covariance across the array.
+
+\subt{The lunar test changed an important assumption}
+\citet[sects.~3--5]{dmi} used known shifts and a simulated flat rising from 0.95 to 1.05 with a sinusoid of amplitude 0.02. When fitted light levels absorbed part of the slope, they fixed $L_k=1$ for the parameter study. The signal-to-noise ratio rose roughly as the square root of frame count and varied with phase and local coverage. Their favourable estimate of order 0.1\% concerned the \emph{ratio of two 100-pixel patch means} separated by 30 arcsec. The simulations omitted pixel-scale gain variations and registration errors. This is a useful differential photometry test, with a much narrower interpretation than a per-pixel accuracy claim.\par\subt{A useful reproduction test}Use DMI's known shifts and imposed gain, then fit the same simulated frames twice with $L_k$ fixed and free. Plot the recovered slope against the component of the fitted $\log L_k$ correlated with displacement. In the free fit, different initial slopes may give equal residuals. A stable iteration alone cannot select the physical slope.
+
+\newpage
+\topic{Later methods and their limits}
+\subt{Outliers and the choice of loss function}
+\citet{xu} replaced the squared pairwise log-gain residual with a maximum correntropy criterion (MCC). For residual $r$, the contribution to maximise is proportional to $\exp[-r^2/(2\sigma^2)]$ in a conventional Gaussian parametrisation. A large bandwidth approaches least squares. A small bandwidth downweights discordant pairs, including genuine overlaps if the initial alignment is poor. Xu et al.\ adapted the bandwidth during iteration.
+
+In simulations based on 22 sets of solar images, they reported mean errors of 0.2461 for KLL, 0.2889 for Chae and 0.2268 for MCC \citep[eq.~39 and fig.~7]{xu}. These are the paper's log-gain error values. Chae's equation~17 instead measures error in linear gain. Xu et al.'s separate nine-position observation compared corrected images visually. The simulations support testing MCC against impulsive defects. They leave its ability to handle coherent illumination drift unresolved.
+
+\subt{Which spatial scales can motion recover?}
+\citet{rot} used the drift of solar features across a fixed detector. The small-scale flat was better constrained along the direction of motion. \citet{jin} used telescope jitter to estimate a KLL correction to an average flat, averaging corrections over groups to suppress residual solar structure. The average flat supplied most of the low-frequency response. Small handheld shifts may likewise constrain fixed pixel patterns while leaving broad vignetting uncertain.
+
+\citet{gao} combined small-offset KLL solutions by stitching complementary images to replace poorly constrained edges. This addresses missing coverage where the images overlap. A comparison should check relative normalisation across seams and repeat the test on the common interior.\par Two analyses of the same FengYun-3E instrument illustrate the role of assumptions. \citet{ding} transformed centred rotations into angular translations and used KLL. \citet{fy} formed a temporal median and estimated the quiet corona from azimuthal medians at each radius. With pure roll, each scene point stays at fixed radius. Multiplying the gain by any radial function and dividing the scene by the same function leaves the data unchanged. A radial scene model supplies information that a general terrestrial target lacks.
+
+\subt{Image sharpness and displacement estimation}
+For a simulated solar disc imager, \citet[tables~1--2]{lst} estimated flat errors of 4.68\% at $1.2''$ resolution and 2.03\% at $18''$. Local correlation tracking reduced the latter estimate to 1.72\%. Controlled smoothing reduced the effect of evolving solar structure. Handheld blur can vary in direction and extent between exposures, violating the common-scene model. Screen for differential blur before interpreting a gain estimate.
+
+\newpage
+\topic{A controlled Canon comparison}\label{test}
+\textbf{Available series.} The 30 Canon EOS 450D files IMG\_8097--8126 span 86 seconds by the camera clock on 28 December 2026. All 30 checksums agree with the acquisition record. Exposure metadata are uniform at 55\,mm, $f/5.6$, 1/125\,s and ISO~1600. The earlier darks were taken at ISO~100. The illumination stability, usable overlap and motion still need measurement.
+
+\subt{Select the observations before fitting}
+\textbf{1.\ Prepare linear samples.} Work on the native red, two green and blue Bayer planes separately, retaining their relative positions. Estimate black levels from matched calibration data or verified optical black samples. Record a sensitivity test if only the camera black level is available. Exclude clipped, defective and low-signal samples with the same masks for all fits. Keep the ISO~100 darks separate.
+
+\textbf{2.\ Measure geometry once.} Use a common reference and compare translation, rigid motion and a global homography on independent feature matches. Inspect residuals across the field for parallax, blur and roll. Map the scene into detector coordinates when predicting counts. Keep gain fixed to its native pixels. Record the overlap graph, coverage per pixel and frame exclusions. A homography changes the original translation model and should be labelled as an extension.
+
+\textbf{3.\ Freeze the split.} If all 30 frames qualify, reserve six in complete pointing groups spanning time and detector position. Keep near-duplicates together. Choose masks, interpolation, bandwidth and stopping criteria on the remaining 24. If coverage fails, report the supported region and actual split. Apply it unchanged to every method.
+
+\subt{Separate gain error from prediction error}
+\textbf{Known truth.} Simulate the measured geometry with a known gradient, radial fall-off, sinusoid and pixel scatter. Introduce scalar drift, sparse defects, blur and position errors separately. Compare unity gain, KLL, Chae with fixed and fitted levels, and Xu's MCC. Give KLL and MCC the same independent light normalisation when available. Measure RMS relative gain error after a single scale adjustment. Retain the slope and report it separately, together with the radial error and the DMI patch-ratio error.
+
+\textbf{Real frames.} Predict each withheld frame from the training scene and gain on common support. Report median and worst frame fractional RMS by colour and radius, before and after fitting one scalar on separate control patches. Report coverage alongside each score. Compare independent subsets for repeatability. A gain map that improves prediction but lacks an independent large-scale check remains provisional.\par\subt{Decision rule}Compare paired improvements over unity gain across withheld pointings, with uncertainty estimated by resampling whole pointing groups. With only six test frames, show each score. Reject a map that reproduces scene edges in detector coordinates or whose gradient changes materially between subsets. For an absolute check of the relative response, use a uniform source with verified uniformity at the same focal length, focus, aperture and ISO, and compare the two green planes independently.
+
+\newpage
+\topic{References}
+{\small Titles link to nine public papers, four local PDF copies marked with an asterisk and two Crossref records. The discussions of Chae (2004b) and Gao et al.\ (2020) rely on their abstracts.\par}
+\renewcommand{\bibsection}{}
+\setlength{\bibsep}{5pt}\setlength{\bibhang}{1em}
+\begingroup\fontsize{10}{12.3}\selectfont\raggedright
+\begin{thebibliography}{99}
+\bibitem[Kuhn et~al.(1991)]{kll} \textbf{Kuhn, J.~R., Lin, H. \& Loranz, D. (1991).}
+\href{https://articles.adsabs.harvard.edu/pdf/1991PASP..103.1097K}{Gain calibrating nonuniform image-array data using only the image data.} \emph{PASP 103, 1097--1108}.
+\bibitem[Fixsen et~al.(2000)]{fix} \textbf{Fixsen, D.~J., Moseley, S.~H. \& Arendt, R.~G. (2000).}
+\href{https://arxiv.org/pdf/astro-ph/0002260}{Calibrating array detectors.} \emph{ApJS 128, 651--658}.
+\bibitem[Arendt et~al.(2000)]{dither} \textbf{Arendt, R.~G., Fixsen, D.~J. \& Moseley, S.~H. (2000).}
+\href{https://arxiv.org/pdf/astro-ph/0002258}{Dithering strategies for efficient self-calibration of imaging arrays.} \emph{ApJ 536, 500--512}.
+\bibitem[Toussaint et~al.(2003)]{tous} \textbf{Toussaint, R.~M., Harvey, J.~W. \& Toussaint, D. (2003).}
+\href{run:papers/tous.pdf}{Improved convergence for CCD gain calibration using simultaneous-overrelaxation techniques.}$^*$ \emph{AJ 126, 1112--1118}.
+\bibitem[Dalrymple et~al.(2003)]{scan} \textbf{Dalrymple, N.~E., Bianda, M. \& Wiborg, P.~H. (2003).}
+\href{run:papers/scan.pdf}{Fast flat fields from scanning extended sources.}$^*$ \emph{PASP 115, 628--634}.
+\bibitem[Chae(2004a)]{chae} \textbf{Chae, J. (2004a).}
+\href{https://earthshine.thejll.com/wp-content/uploads/imported-media/documents/1318584261.pdf}{Flat-fielding of solar H$\alpha$ observations using relatively shifted images.} \emph{Solar Physics 221, 1--14}.
+\bibitem[Chae(2004b)]{mag} \textbf{Chae, J. (2004b).}
+\href{https://api.crossref.org/works/10.1023/B:SOLA.0000033359.96272.ae}{Flat-fielding of solar magnetograph observations using relatively shifted images.} \emph{Solar Physics 221, 15--21}.
+\bibitem[Gleisner \& Thejll(2008)]{dmi} \textbf{Gleisner, H. \& Thejll, P. (2008).}
+\href{https://www.dmi.dk/fileadmin/Rapporter/SR/sr08-02.pdf}{Gain calibration of an earthshine monitoring instrument. I. Evaluation of the Chae method.} \emph{DMI Scientific Report 08-02}.
+\bibitem[Wachter \& Schou(2009)]{rot} \textbf{Wachter, R. \& Schou, J. (2009).}
+\href{run:papers/rot.pdf}{Inferring small-scale flatfields from solar rotation.}$^*$ \emph{Solar Physics 258, 331--341}.
+\bibitem[Xu et~al.(2016)]{xu} \textbf{Xu, G.-G., Zheng, S., Lin, G.-H. \& Wang, X.-F. (2016).}
+\href{run:papers/xu.pdf}{Flat-fielding of solar H$\alpha$ observations based on the maximum correntropy criterion.}$^*$ \emph{ApJ 827, 137}.
+\bibitem[Gao et~al.(2020)]{gao} \textbf{Gao, X. et~al. (2020).} \href{https://api.crossref.org/works/10.1007/s11207-020-1583-7}{A high-precision flat field method based on image stitching for short wavelength instruments.} \emph{Solar Physics 295, 12}. \bibitem[Li et~al.(2021)]{lst} \textbf{Li, J.-W. et~al. (2021).}
+\href{https://www.raa-journal.org/issues/all/2021/v21n5/202203/P020220324604653100993.pdf}{Methodology for in-flight flat-field calibration of the Lyman-alpha solar telescope (LST).} \emph{RAA 21, 121}.
+\bibitem[Ding et~al.(2022)]{ding} \textbf{Ding, G. et~al. (2022).}
+\href{https://www.frontiersin.org/journals/physics/articles/10.3389/fphy.2022.1048835/pdf}{The flat-field method based on rotated images for FY-3E/X-EUVI.} \emph{Frontiers in Physics 10, 1048835}.
+\bibitem[Song et~al.(2022)]{fy} \textbf{Song, Q. et~al. (2022).}
+\href{https://www.raa-journal.org/issues/all/2022/v22n10/202210/P020221024408427962177.pdf}{A new post-hoc flat field measurement method for the Solar X-Ray and Extreme Ultraviolet Imager onboard the FengYun-3E satellite.} \emph{RAA 22, 105001}.
+\bibitem[Jin et~al.(2025)]{jin} \textbf{Jin, Y. et~al. (2025).}
+\href{https://arxiv.org/pdf/2503.15094}{A method of extracting flat field from real time solar observation data.} \emph{Solar Physics 300, doi 10.1007/s11207-025-02435-x}.
+\end{thebibliography}
+\endgroup
+\subt{Canon observations}
+{\small The camera timestamps and exposure settings come from the acquisition record below. The frame count and SHA-256 checksums were verified against the 30 original files.\par\smallskip\texttt{IMAGES\_CANON/captures/selfcal-20261228/frames.csv}\par}
+\end{document}
