@@ -85,8 +85,23 @@ def read_raw(path):
     return a,info
 
 def check_sensor(a,b,path):
-    for k in ("shape","pattern","phases","white","black"):
+    for k in ("shape","pattern","phases"):
         if a[k]!=b[k]:raise ValueError(f"{path}: RAW {k} differs from first exposure")
+    # LibRaw may report image-dependent white and black levels even for
+    # matched exposures. Keep strict geometry and EXIF checks; do not
+    # mistake small changes in saturation/pedestal metadata for a new camera.
+    aw,ab,bw,bb=(np.asarray(q[k],dtype=float) for q,k in
+                 ((a,"white"),(a,"black"),(b,"white"),(b,"black")))
+    span=aw-ab
+    if not all(v.shape==(4,) and np.isfinite(v).all() for v in (aw,ab,bw,bb)):
+        raise ValueError(f"{path}: invalid RAW level metadata")
+    if np.any(ab<0) or np.any(bb<0) or np.any(span<=0) or np.any(bw<=bb):
+        raise ValueError(f"{path}: invalid RAW black/white levels")
+    if np.any(np.abs(bb-ab)>np.maximum(8.,.001*span)):
+        raise ValueError(f"{path}: large RAW black-level difference; verify matched settings")
+    ratio=(bw-bb)/span
+    if np.any((ratio<.8)|(ratio>1.25)):
+        raise ValueError(f"{path}: large RAW dynamic-range difference; verify matched settings")
 
 def make_dark(paths,info,workdir):
     """Median dark includes black pedestal; flag hot and unstable photosites."""
@@ -95,9 +110,10 @@ def make_dark(paths,info,workdir):
     if shutil.disk_usage(workdir).free < n*h*w*2+4*h*w*4:
         raise ValueError("Insufficient disk space for temporary dark stack and calibration output")
     stack=np.memmap(Path(workdir)/"dark_stack.dat",mode="w+",shape=(n,h,w),dtype=np.uint16)
-    medians=[]
+    medians=[];raw_levels=[]
     for i,p in enumerate(paths):
         a,b=read_raw(p);check_sensor(info,b,p)
+        raw_levels.append({k:b[k] for k in ("black","white")})
         # Reject grossly different/illuminated darks, not just wrong filenames.
         medians.append(float(np.median(a[::8,::8])))
         stack[i]=a
@@ -118,7 +134,7 @@ def make_dark(paths,info,workdir):
             raise ValueError("Dark pedestal implausibly bright; verify capped darks")
         m[(v>bg+max(8*spread,8*typical,20))|(v>=.95*info["white"][k])]|=1
         m[s>max(8*typical,20)]|=2
-    return master,mask,noise,dict(n=n,median_adu=medians,masked_fraction=float((mask!=0).mean()))
+    return master,mask,noise,dict(n=n,median_adu=medians,raw_levels=raw_levels,masked_fraction=float((mask!=0).mean()))
 
 def bin_frame(a,info,master,mask,cell,noise):
     h,w=a.shape;H,W=h//cell,w//cell;B=cell//2
@@ -135,7 +151,8 @@ def bin_frame(a,info,master,mask,cell,noise):
         sig.append(np.where((n>=.8*B*B)&(mean>floor),mean,np.nan))
         valid.append(n)
     signal=np.asarray(sig,'f')
-    green=np.nanmean(signal[1:3],axis=0)
+    greens=signal[1:3];ng=np.isfinite(greens).sum(axis=0)
+    green=np.divide(np.nansum(greens,axis=0),ng,out=np.full(ng.shape,np.nan,dtype="f"),where=ng>0)
     good=np.isfinite(green)
     sm=gaussian_filter(np.nan_to_num(green),.85)/np.maximum(gaussian_filter(good.astype('f'),.85),.01)
     contrast=(maximum_filter(sm,3)-minimum_filter(sm,3))/np.maximum(sm,1)

@@ -53,6 +53,17 @@ class Core(unittest.TestCase):
         for k in range(4):np.testing.assert_allclose(sig[k],100*(k+1))
         other=info.copy();other["shape"]=[99,99]
         with self.assertRaises(ValueError):check_sensor(info,other,"another camera")
+    def test_variable_raw_levels(self):
+        phases=[["R",0,0],["G1",0,1],["G2",1,0],["B",1,1]]
+        a=dict(shape=[48,48],pattern="RGGB",phases=phases,white=[16383]*4,black=[1024]*4)
+        b=dict(a,white=[15319]*4,black=[1025,1024,1024,1024])
+        check_sensor(a,b,"matched dark")
+        for changed in (dict(b,white=[4095]*4),dict(b,black=[1200]*4),dict(b,white=[0]*4)):
+            with self.assertRaises(ValueError):check_sensor(a,changed,"bad levels")
+        raw=np.full((48,48),15500,np.uint16);master=np.full(raw.shape,1024,'f')
+        mask=np.zeros(raw.shape,'u1');noise=np.ones(raw.shape,'f')
+        signal,_,_=bin_frame(raw,b,master,mask,12,noise)
+        self.assertTrue(np.isnan(signal).all())
     def test_metadata(self):
         base=dict(Model="Other camera",ISO=400,ExposureTime=.01,FNumber=5.6,FocalLength=35,SerialNumber="one")
         self.assertTrue(check_metadata([base],[base])) # missing optional metadata warning

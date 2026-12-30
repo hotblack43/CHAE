@@ -12,100 +12,251 @@ compares against a unity flat, reports split-fit repeatability, and labels a
 candidate rejected when its internal checks fail. It does not yet establish
 absolute accuracy. The historical Canon 450D experiment is preserved below.
 
-## Quick start (e.g. Canon EOS 1500D)
+## HOWTO — calibrate your own camera (e.g. Canon EOS 1500D)
 
-Install Python 3.10+ and [ExifTool](https://exiftool.org/). On Ubuntu:
-`sudo apt install libimage-exiftool-perl python3-venv`. On other platforms,
-install ExifTool and make `exiftool` available on PATH.
+You do **not** need Peter's images or calibration files to use CHAE. Start
+with the code-only download below, then take your own RAW photos. The worked
+450D example and historical FITS products are optional, not dependencies.
 
-Clone the repository, then create an isolated Python environment:
+### 1. Install only the software
+
+Install Git 2.25 or newer and Python 3.10 or later. Open a terminal
+(Linux/macOS) or PowerShell (Windows). The repository is public; no GitHub
+account is needed. The partial/sparse clone downloads the code and tests,
+not the historical FITS files or the example data. An ordinary full
+`git clone` also works, but downloads the archived products and their
+history; use the following commands to avoid this.
+
+**Linux / macOS**
 
 ```bash
-git clone https://github.com/hotblack43/CHAE.git
+git clone --filter=blob:none --sparse https://github.com/hotblack43/CHAE.git
 cd CHAE
+git sparse-checkout set chae tests
 python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e .
+.venv/bin/python -m pip install .
+.venv/bin/python -m chae --help
 ```
 
-### First run: a real-data worked example
+**Windows (PowerShell)**
 
-Before processing your own exposures, run the included Canon 450D example:
+```powershell
+git clone --filter=blob:none --sparse https://github.com/hotblack43/CHAE.git
+cd CHAE
+git sparse-checkout set chae tests
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install .
+.\.venv\Scripts\python.exe -m chae --help
+```
+
+These commands assume you are in the directory where you want the CHAE
+software installed. The Python dependencies are downloaded at install time.
+The explicit virtual-environment Python commands avoid activation and
+PowerShell execution-policy changes. The Linux workflow is tested;
+the macOS and Windows commands have not been independently tested.
+
+For processing your own RAW files, also install
+[ExifTool](https://exiftool.org/). Check that `exiftool -ver` works from
+your terminal.
+
+- Ubuntu/Debian: `sudo apt install git python3-venv libimage-exiftool-perl`.
+- macOS with Homebrew: `brew install exiftool`.
+- Windows: install ExifTool from its official distribution, and add its
+  executable directory to your PATH.
+
+### 2. Take your own images
+
+CHAE estimates relative sensitivity across the sensor/lens combination at
+the chosen optical settings. It is not a generic flat for all lenses or
+all apertures. You need:
+
+**Scene exposures (lights): 25–40 recommended.**
+
+1. Select RAW (CR2 on Canon 1500D), not JPEG. Use manual exposure and
+   manual focus. Fix ISO, shutter speed, aperture, focal length and focus;
+   tape or lock the zoom ring if necessary. Turn off in-camera long-exposure
+   and high-ISO noise reduction, automatic lens corrections and auto lighting
+   optimisation.
+2. Choose a large, distant, flat, matte, textured scene, evenly and stably
+   illuminated. A wall with stable low-contrast detail is preferable to a
+   nearby room with depth, people, reflective objects or moving shadows.
+   The scene need not be perfectly uniform; modest texture helps registration.
+3. Choose an exposure with strong signal but no saturated pixels in the
+   regions of interest. Minimise blur: use a tripod and short shutter speed
+   when practical. Keep the same settings throughout.
+4. Take several overlapping exposures while shifting the pointing horizontally
+   and vertically, and rolling the camera around its optical axis. Aim for
+   substantial overlap and a spread of roll angles (e.g. 0°, ±30°, ±60°,
+   ±90° if practical). Do not just rotate successive JPEGs in software.
+   Keep the same scene within the overlapping field, and avoid moving the
+   camera position appreciably to minimise parallax. Return to the original
+   pointing every few exposures as an illumination-stability check.
+5. Reject obviously blurred, saturated or obstructed images before processing,
+   but do not discard exposures based on whether their residuals are favourable.
+
+**Capped dark exposures: 16–30 recommended (minimum five).**
+
+Immediately before or after taking the scene exposures, fit the lens cap
+(and cover the viewfinder if necessary to exclude stray light). Take RAW
+images with the same camera body, ISO, shutter time and processing settings,
+at approximately the same sensor temperature. Keep the lens on. CHAE
+constructs the median master dark including the black pedestal and subtracts
+it once; do not subtract a dark externally first.
+
+**Independent conventional flats (optional, strongly recommended for validation).**
+
+Take at least three RAW exposures of a genuinely uniform illuminated source,
+with the same camera, lens, aperture, focal length, ISO and focus as the
+scene exposures. If the shutter time differs, take at least five additional
+capped darks at that shutter time. These images independently test the
+recovered gain; the self-calibration itself does not require them.
+
+### 3. Transfer and organise the RAW files
+
+Take the memory card out of the camera or use a USB transfer. Copy the
+original RAW files using the computer's file manager or another transfer
+tool. Do not convert them to JPEG/TIFF. Keep original backups.
+
+Create a project folder **outside** the Git repository; the software will
+read images from there. For example, from your terminal:
+
+**Linux / macOS**
 
 ```bash
-python examples/replay_450d.py
+mkdir -p "$HOME/chae-data/lights" "$HOME/chae-data/darks"
 ```
 
-It uses a compact 2.7 MB dark-subtracted, pre-registered dataset from our
-30-light, 16-dark experiment (24 training, six withheld), and recomputes
-the photometric fit. It was run twice and reproduced its numerical result.
-The typical absolute errors fall from 1.87–2.47% to 1.17–1.89%, but the
-overall RMS does not improve enough and the candidate is correctly rejected.
-The earlier smooth-wall test is documented below. See
-[the worked example and expected results](examples/README.md).
-No original RAW files or external downloads are needed for the replay.
-For a new camera use the RAW workflow below.
+**Windows (PowerShell)**
 
-On Windows use PowerShell's `.venv\Scripts\Activate.ps1` rather than
-`source`. Use appropriate local paths. The current repository is private;
-collaborators need access or an authorised source copy.
+```powershell
+New-Item -ItemType Directory -Force "$HOME\chae-data\lights","$HOME\chae-data\darks"
+```
 
-Prepare separate folders containing **only** the intended RAW files:
+Copy your scene RAW files into `lights` and capped RAW files into `darks`.
+Do not put the same file into both folders. Do not mix exposures from other
+cameras, settings or scenes. The program reads RAWs directly in each folder,
+not recursively, so do not put them inside nested date folders. For a test
+with conventional flats, create separate `flats` and (if needed)
+`flat-darks` folders alongside the others.
 
-- **lights/**: 25–40 overlapping exposures of a stable, textured, matte
-  scene, with translation and substantial camera roll (preferably 30–90°).
-  Avoid moving objects, nearby 3-D structures, clouds, changing sunlight,
-  saturated areas and motion blur. Use a tripod or a short exposure.
-- **darks/**: at least five, preferably 16–30, capped exposures using the
-  same body, ISO, exposure time and camera processing settings. Ideally
-  match camera temperature. No illumination.
-- **flats/** (optional): at least three independently acquired conventional
-  flats with a genuinely uniform source, same body, lens, aperture, focal
-  length, ISO and focus as lights. If their exposure time differs, supply
-  corresponding capped frames in **flat-darks/** (at least five).
+Your data organisation should look like this:
 
-Use RAW only, not demosaiced TIFF/JPEG. Lock manual focus, aperture, focal
-length, ISO and exposure for the light sequence; disable in-camera noise
-reduction, automatic lens corrections and auto lighting settings. Take a
-repeat at the initial pointing every few frames to monitor illumination.
-Focus distance and several in-camera settings may not be recorded in EXIF:
-the operator must verify them.
+```text
+chae-data/
+  lights/        25–40 original scene RAWs (e.g. IMG_1001.CR2)
+  darks/         16–30 original capped RAWs
+  flats/         optional independent uniform-source RAWs
+  flat-darks/    optional capped RAWs at the flat exposure time
+```
 
-Run:
+Filenames need not follow any particular convention. Typical RAW extensions
+are accepted if the installed LibRaw/rawpy decoder supports the camera and
+its ordinary 2×2 Bayer mosaic. RGB, X-Trans, monochrome and already processed
+images are not supported. The code checks the reported camera settings and
+native sensor geometry; the operator must confirm unreported settings such
+as focus. No images are uploaded to GitHub by CHAE.
+
+### 4. Run the calibration on your data
+
+Return to the CHAE software directory created in step 1 (the directory with
+`pyproject.toml`). Run one of these commands, using the data folders you
+created in step 3. If you named them differently or used a different drive,
+substitute your actual folder paths.
+
+**Linux / macOS**
 
 ```bash
-chae --lights /path/to/lights --darks /path/to/darks --output /path/to/run1
+.venv/bin/python -m chae --lights "$HOME/chae-data/lights" --darks "$HOME/chae-data/darks" --output "$HOME/chae-data/run1"
 ```
 
-If conventional flats were acquired at a different exposure:
+**Windows (PowerShell)**
+
+```powershell
+.\.venv\Scripts\python.exe -m chae --lights "$HOME\chae-data\lights" --darks "$HOME\chae-data\darks" --output "$HOME\chae-data\run1"
+```
+
+The program creates the output directory (it must be new or empty). It
+never changes or deletes the input RAWs. A default 24 × 24 photosite grid
+is a broad-scale flat, not a per-photosite flat. Use `--cell 48` for a faster
+first test, or `--cell 12` only if memory allows. Temporary dark stacks
+can be large; `--scratch /path/to/existing/scratch` moves them to a larger
+local disk. Temporary arrays are removed automatically.
+
+For a conventional-flat comparison with a different shutter time, append
+`--flats` and `--flat-darks` with their respective folders. For example,
+on Linux/macOS:
 
 ```bash
-chae --lights /path/to/lights --darks /path/to/darks \
-  --flats /path/to/flats --flat-darks /path/to/flat-darks --output /path/to/run2
+.venv/bin/python -m chae --lights "$HOME/chae-data/lights" --darks "$HOME/chae-data/darks" --flats "$HOME/chae-data/flats" --flat-darks "$HOME/chae-data/flat-darks" --output "$HOME/chae-data/run2"
 ```
 
-Without a separate flat-dark folder, conventional flats must use the same
-exposure as the scene sequence. No camera-specific filenames or paths are
-required. Typical RAW extensions are accepted, but only formats and ordinary
-2×2 Bayer mosaics that the installed LibRaw/rawpy decoder supports. RGB,
-X-Trans, monochrome and already processed images are not supported.
+If `--flat-darks` is omitted, the conventional flats must use the same
+exposure as the scene sequence. For Windows use the equivalent explicit
+Python path and Windows folder paths shown above.
 
-The first version uses a 24×24 photosite grid by default. Override with
-`--cell 12` only if memory allows; the program guards against excessive
-array sizes. Use `--scratch /existing/scratch` to place temporary dark
-arrays on a large data disk. Use a fresh output directory for each run;
-temporary arrays are removed automatically. The input RAWs are never
-modified or deleted.
+### 5. Check the results before using the flat
 
-On Monster2, use `/mnt/EXOS26/CHAE/data` for RAW datasets and
-`/mnt/EXOS26/CHAE/scratch` for computation, with run outputs on EXOS26.
+Open `run1/report.json` in a text editor. It reports whether the candidate
+passed the provisional checks, along with per-phase validation errors,
+coverage, split-fit repeatability, rejected exposures and warnings.
+If the candidate fails, inspect `registration.json`, refine the scene
+or acquisition, and repeat in a new output directory. Do not treat a
+written FITS flat as proof that the calibration worked.
+
+`candidate_flat.fits` holds the estimated relative gain, not the inverse
+correction. See [Outputs and interpretation](#outputs-and-interpretation)
+for the gain convention, file formats and limits. A successful scientific
+calibration still needs comparison with a separately measured uniform-source
+flat; passing the internal check is only provisional.
+
+### Optional: run our real Canon 450D worked example
+
+Skip this section if you only want to use your own data. An example is not
+needed for steps 1–5. To fetch just the optional example (about 2.7 MB of
+derived data, no original RAWs or FITS), run from CHAE:
+
+```bash
+git sparse-checkout add examples
+```
+
+Then run the appropriate command:
+
+```bash
+.venv/bin/python examples/replay_450d.py
+```
+
+```powershell
+.\.venv\Scripts\python.exe examples\replay_450d.py
+```
+
+It recomputes the photometric fit on our own dark-subtracted,
+pre-registered 30-light/16-dark experiment (24 training images, six
+withheld). Expect the final line **Replay matched the reference result
+(this is not scientific acceptance).** The typical absolute errors fall
+from 1.87–2.47% to 1.17–1.89%, but the overall RMS barely changes and the
+candidate is correctly rejected. The earlier smooth-wall test is documented
+in the historical section. See [worked-example details](examples/README.md)
+for provenance and the quantitative reference. The example does not test
+RAW decoding, dark construction or fresh registration.
+
+### Optional: view our historical FITS and plots
+
+Only if desired, fetch the archival products and calibration notes:
+
+```bash
+git sparse-checkout add results calibration
+```
+
+These are not needed by the software and are not suitable flats for your
+camera. No original CR2 files are in the Git repository. The large original
+RAWs are retained privately on our research storage, not on GitHub.
 
 ## Automatic checks
 
 - EXIF camera, serial (where present), ISO, exposure, optics and reported
   processing consistency. Warnings for missing serial/temperature/settings
   and temperature spread. Reject incompatible native sensor geometry,
-  CFA pattern and RAW black/white levels.
+  CFA pattern. Small frame-dependent black/white level differences are allowed; large differences are rejected. Saturation is masked using the current frame’s white levels, and the master dark includes the measured pedestal.
 - Median matched dark including the black pedestal, with hot/unstable
   photosite mask. Subtract it exactly once.
 - Native CFA binning; per-phase saturation and low-signal masks.
@@ -184,7 +335,7 @@ the correct native 2856 × 4290 RGGB layout. Its deliberately unmatched
 short darks were correctly rejected by the normal metadata gate. A separate
 bias-only geometry smoke test registered 14/21 images (12 training and two
 held out); this fails the minimum three registered holdouts and does not
-constitute a valid calibration. No RAW images are shipped in this commit.
+constitute a valid calibration. No original RAW images are shipped in this repository; the compact example contains derived Bayer block means.
 
 ## Historical experiment: Canon EOS 450D, 28 December 2026
 

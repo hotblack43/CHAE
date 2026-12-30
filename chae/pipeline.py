@@ -18,7 +18,7 @@ def conventional(paths,info,master,mask,noise,cell):
     cubes=[]
     for p in paths:
         raw,s=read_raw(p);check_sensor(info,s,p)
-        a,_,_=bin_frame(raw,info,master,mask,cell,noise)
+        a,_,_=bin_frame(raw,s,master,mask,cell,noise)
         for k in range(4):
             if np.isfinite(a[k]).mean()<.8:raise ValueError(f"Conventional flat is too dark, saturated or masked: {p.name}")
             a[k]/=np.nanmedian(a[k])
@@ -63,11 +63,11 @@ def run(args):
         print("Reading",n,"RAW frames",flush=True)
         for i,p in enumerate(lights):
             a,q=read_raw(p);check_sensor(info,q,p)
-            s,w,count=bin_frame(a,info,master,mask,args.cell,noise);S.append(s);W.append(w)
+            s,w,count=bin_frame(a,q,master,mask,args.cell,noise);S.append(s);W.append(w)
             try:im,T=guide_image(a,master,mask,info)
             except ValueError:im,T=None,np.eye(3)
             guide.append(im);scales.append(T)
-            quality.append(dict(index=i,file=p.name,usable_fraction=float(np.isfinite(s).mean()),guide_ok=im is not None))
+            quality.append(dict(index=i,file=p.name,usable_fraction=float(np.isfinite(s).mean()),guide_ok=im is not None,raw_black=q["black"],raw_white=q["white"]))
         S=np.stack(S);W=np.stack(W);del a
         if S.shape[-2]*S.shape[-1]*n>6_000_000:raise ValueError("Grid too large; increase --cell to reduce memory use")
         print("Registering scene",flush=True)
