@@ -337,6 +337,31 @@ bias-only geometry smoke test registered 14/21 images (12 training and two
 held out); this fails the minimum three registered holdouts and does not
 constitute a valid calibration. No original RAW images are shipped in this repository; the compact example contains derived Bayer block means.
 
+### End-to-end RAW verification (30 December 2026)
+
+The current portable workflow completed a fresh reduction of the 30 original
+450D scene CR2s and 16 matching darks at ISO 1600, 1/125 s, f/5.6 and 55 mm,
+using `--cell 48`. All 30 registered; 24 trained the fit and six were held
+out. All four planes had 100% supported grid coverage. Eight automated tests
+also passed after correcting the frame-dependent RAW-level compatibility
+check. The fresh RAW reduction is distinct from the optional preprocessed
+example.
+
+| Phase | Unity RMS (%) | Fitted RMS (%) | Unity median abs. (%) | Fitted median abs. (%) |
+|---|---:|---:|---:|---:|
+| R | 13.70 | 13.67 | 2.32 | 1.32 |
+| G1 | 12.43 | 12.38 | 2.35 | 1.27 |
+| G2 | 12.39 | 12.35 | 2.34 | 1.30 |
+| B | 14.34 | 14.33 | 2.72 | 1.96 |
+
+The code completed and correctly returned exit code 2:
+`rejected_by_internal_checks`. The fitted gain reduces typical error by
+about 28–46%, but not the overall RMS enough to accept the candidate.
+The measured scene, illumination and geometric residuals require further
+investigation; do not infer an independently validated flat from this test.
+Original RAWs and fresh full-size master dark stay on our own storage.
+No Canon 1500D RAW data have been tested yet.
+
 ## Historical experiment: Canon EOS 450D, 28 December 2026
 
 The original experiment estimates the large-scale response from 30
