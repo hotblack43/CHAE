@@ -239,6 +239,19 @@ in the historical section. See [worked-example details](examples/README.md)
 for provenance and the quantitative reference. The example does not test
 RAW decoding, dark construction or fresh registration.
 
+### Optional: scientific papers and comparative review
+
+The [literature folder](docs/README.md) contains the original Chae and Xu
+references, other relevant methods, our comparative review and a clear
+distinction between implemented and proposed algorithms. Fetch this folder
+only if you want to read the literature:
+
+```bash
+git sparse-checkout add docs
+```
+
+No papers or literature files are required to run CHAE.
+
 ### Optional: view our historical FITS and plots
 
 Only if desired, fetch the archival products and calibration notes:
@@ -371,7 +384,7 @@ phases were fitted separately after subtracting a master dark made from
 
 [Reduction and tests](results/20261228/README.md) ·
 [Relative gains, counts and weights (FITS)](results/20261228/chae_flat.fits) ·
-[Comparative literature review](Chae_review.pdf)
+[Comparative literature review](docs/Chae_review.pdf)
 
 ![Four response maps and held-out predictions](results/20261228/chae_diagnostics.png)
 

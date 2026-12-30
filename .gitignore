@@ -33,3 +33,4 @@ __pycache__/
 *.SRW
 *.srw
 *.egg-info/
+/docs/local-papers/
