@@ -28,6 +28,24 @@ source .venv/bin/activate
 python -m pip install -e .
 ```
 
+### First run: a real-data worked example
+
+Before processing your own exposures, run the included Canon 450D example:
+
+```bash
+python examples/replay_450d.py
+```
+
+It uses a compact 2.7 MB dark-subtracted, pre-registered dataset from our
+30-light, 16-dark experiment (24 training, six withheld), and recomputes
+the photometric fit. It was run twice and reproduced its numerical result.
+The typical absolute errors fall from 1.87–2.47% to 1.17–1.89%, but the
+overall RMS does not improve enough and the candidate is correctly rejected.
+The earlier smooth-wall test is documented below. See
+[the worked example and expected results](examples/README.md).
+No original RAW files or external downloads are needed for the replay.
+For a new camera use the RAW workflow below.
+
 On Windows use PowerShell's `.venv\Scripts\Activate.ps1` rather than
 `source`. Use appropriate local paths. The current repository is private;
 collaborators need access or an authorised source copy.
