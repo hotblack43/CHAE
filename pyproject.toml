@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chae-selfcal"
+version = "0.2.0"
+description = "Experimental camera-independent Bayer flat-field estimation"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "astropy>=5.3", "opencv-python-headless>=4.8", "rawpy>=0.19"]
+
+[project.scripts]
+chae = "chae.__main__:main"
+
+[tool.setuptools]
+packages = ["chae"]
